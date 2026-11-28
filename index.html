@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip Downloader</title>
+<style>
+:root{
+  --bg:#E9EEF2; --panel:#FFFFFF; --ink:#14202A; --muted:#566676; --line:#C9D3DB;
+  --field:#F5F7F9; --cut:#F2B705; --cut-ink:#3B2D00; --go:#0E7C6B; --go-ink:#FFFFFF;
+  --err:#B3261E; --ok:#0E7C6B; --warn:#8A5A00;
+  --display:"Bahnschrift","Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,"Helvetica Neue",sans-serif;
+  --body:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0F161C; --panel:#17212A; --ink:#E7EEF3; --muted:#9BAAB7; --line:#2C3945;
+    --field:#101A21; --cut:#F2B705; --cut-ink:#1F1700; --go:#2DB39E; --go-ink:#04211C;
+    --err:#FF8A80; --ok:#2DB39E; --warn:#F2B705;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto;padding:20px 20px 64px}
+
+/* header */
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;padding:8px 0 20px}
+.top h1{margin:0;font:600 30px/1 var(--display);letter-spacing:.01em}
+.top p{margin:6px 0 0;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-size:13px}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.chip.ok i{background:var(--ok)} .chip.bad{border-color:var(--err);color:var(--err)} .chip.bad i{background:var(--err)}
+.banner{margin:0 0 16px;padding:12px 16px;border-left:4px solid var(--err);background:var(--panel);border-radius:2px 8px 8px 2px}
+.banner[hidden]{display:none}
+
+/* sumber */
+.source{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+label{display:block;font-size:13px;color:var(--muted);margin:0 0 4px}
+input[type=text],input[type=number],select{width:100%;padding:10px 12px;background:var(--field);border:1px solid var(--line);border-radius:4px;min-height:42px}
+input::placeholder{color:var(--muted);opacity:.7}
+.btn{min-height:42px;padding:0 18px;border-radius:4px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600}
+.btn:hover{border-color:var(--ink)}
+.btn.go{background:var(--go);border-color:var(--go);color:var(--go-ink)}
+.btn.go:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.btn.small{min-height:32px;padding:0 10px;font-size:13px;font-weight:500}
+.btn.danger{color:var(--err)}
+#info{margin:10px 0 0;min-height:22px;color:var(--muted)}
+#info b{color:var(--ink)}
+#info .warn{color:var(--warn)} #info .err{color:var(--err);white-space:pre-wrap}
+
+/* panggung */
+.stage{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:20px;margin-top:20px;align-items:start}
+.screen{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 14px 18px}
+.player-wrap{position:relative;aspect-ratio:16/9;background:#05090c;border-radius:4px;overflow:hidden}
+.player-wrap iframe,.player-wrap #player{position:absolute;inset:0;width:100%;height:100%;border:0}
+.ph{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#9fb0bd}
+.ph[hidden]{display:none}
+
+/* bilah rentang */
+.rail{margin:22px 8px 0}
+.track{position:relative;height:44px;border-radius:3px;background:
+  repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 28px),var(--field);
+  border:1px solid var(--line);touch-action:none;cursor:pointer}
+.track.off{opacity:.45;pointer-events:none}
+.range{position:absolute;top:0;bottom:0;background:var(--cut);opacity:.92;min-width:2px}
+.handle{position:absolute;top:-6px;bottom:-6px;width:16px;margin-left:-8px;border:0;padding:0;border-radius:3px;background:var(--ink);cursor:ew-resize;touch-action:none}
+.handle::after{content:"";position:absolute;left:5px;right:5px;top:14px;bottom:14px;border-left:1px solid var(--panel);border-right:1px solid var(--panel)}
+.playhead{position:absolute;top:-8px;bottom:-8px;width:2px;margin-left:-1px;background:var(--err);pointer-events:none}
+.scale{display:flex;justify-content:space-between;margin-top:8px;color:var(--muted);font:13px var(--display);font-variant-numeric:tabular-nums}
+.rail-note{margin:6px 0 0;color:var(--muted);font-size:13px}
+
+/* panel potongan */
+.cut{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.cut h2,.block h2{margin:0 0 14px;font:600 18px/1.2 var(--display)}
+.tc{margin-bottom:16px}
+.tc-input{width:100%;padding:6px 12px;font:600 34px/1.2 var(--display);font-variant-numeric:tabular-nums;letter-spacing:.02em;background:var(--field);border:1px solid var(--line);border-radius:4px;color:var(--ink)}
+.tc-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.tc-row .sp{flex:1}
+.nudge{display:inline-flex;gap:4px}
+.sum{margin:4px 0 14px;padding:10px 12px;border-radius:4px;background:var(--field);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.sum b{font:600 20px var(--display)}
+.sum.warn{border-color:var(--cut)} .sum.bad{border-color:var(--err);color:var(--err)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.check{display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;color:var(--ink);font-size:14px}
+.check input{margin-top:4px;accent-color:var(--go)}
+.check small{display:block;color:var(--muted)}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;color:var(--muted)}
+.actions{display:flex;gap:10px;margin-top:16px}
+.actions .go{flex:1}
+.fine{margin:10px 0 0;color:var(--muted);font-size:13px}
+
+/* daftar */
+.block{margin-top:28px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.empty{margin:0;color:var(--muted)}
+.job{padding:12px 0;border-top:1px solid var(--line)}
+.job:first-of-type{border-top:0;padding-top:0}
+.job-head{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.job-head b{font:600 16px var(--display);font-variant-numeric:tabular-nums}
+.tag{font-size:12px;padding:2px 10px;border-radius:999px;border:1px solid var(--line)}
+.tag.running{border-color:var(--cut);color:var(--warn)} .tag.done{border-color:var(--ok);color:var(--ok)} .tag.error{border-color:var(--err);color:var(--err)}
+.bar{height:8px;margin:10px 0 6px;background:var(--field);border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.bar span{display:block;height:100%;background:var(--go);transition:width .3s}
+.job.error .bar span{background:var(--err)}
+.job p{margin:4px 0;color:var(--muted);font-size:14px}
+.job .hint{color:var(--ink);padding:8px 10px;background:var(--field);border-left:3px solid var(--cut);border-radius:2px}
+pre.log{margin:8px 0 0;padding:10px;max-height:180px;overflow:auto;background:var(--field);border:1px solid var(--line);border-radius:4px;font:12px/1.5 Consolas,"Cascadia Mono",monospace;white-space:pre-wrap;word-break:break-all}
+.file{display:grid;grid-template-columns:1fr auto;gap:8px 16px;padding:10px 0;border-top:1px solid var(--line);align-items:center}
+.file:first-of-type{border-top:0}
+.file .nm{overflow-wrap:anywhere}
+.file .meta{color:var(--muted);font-size:13px}
+.file .row{display:flex;gap:6px}
+video#pv{width:100%;max-height:60vh;margin-bottom:14px;background:#000;border-radius:4px}
+video#pv[hidden]{display:none}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;max-width:90vw;z-index:9}
+.toast[hidden]{display:none}
+
+
+/* editor layout 9:16 */
+.ed-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(300px,1fr);gap:20px;align-items:start}
+.ed-stage{position:relative;width:100%;background:#000;border-radius:4px;overflow:hidden;user-select:none;touch-action:none}
+.ed-stage video{position:absolute;inset:0;width:100%;height:100%;display:block}
+.box{position:absolute;border:2px dashed;cursor:move;touch-action:none;box-shadow:0 0 0 1px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,0,0,.35)}
+.box.face{color:#3B8CFF;border-color:#3B8CFF;background:rgba(59,140,255,.12);z-index:3}
+.box.game{color:#FF4D4F;border-color:#FF4D4F;background:rgba(255,77,79,.07);z-index:2}
+.box:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.tagl{position:absolute;left:-2px;top:-2px;padding:1px 7px;font-size:12px;line-height:18px;background:currentColor;border-radius:0 0 4px 0;pointer-events:none}
+.tagl span{color:#fff}
+.hd{position:absolute;width:14px;height:14px;background:currentColor;border:2px solid #fff;border-radius:2px;touch-action:none}
+.hd.nw{left:-8px;top:-8px;cursor:nwse-resize}.hd.ne{right:-8px;top:-8px;cursor:nesw-resize}
+.hd.sw{left:-8px;bottom:-8px;cursor:nesw-resize}.hd.se{right:-8px;bottom:-8px;cursor:nwse-resize}
+.scrub{display:flex;gap:10px;align-items:center;margin-top:10px}
+.scrub input[type=range]{flex:1;accent-color:var(--go)}
+.scrub .t{font:14px var(--display);font-variant-numeric:tabular-nums;min-width:120px;text-align:right}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 0;font-size:14px}
+.legend i{display:inline-block;width:18px;height:12px;border:2px dashed;margin-right:6px;vertical-align:-1px}
+.legend .b{color:#3B8CFF}.legend .r{color:#FF4D4F}
+.prev-wrap{display:flex;gap:14px;align-items:flex-start}
+.prev-box{position:relative;width:230px;flex:none;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#000;touch-action:none}
+#edPrev{display:block;width:100%;height:auto}
+.wm-over{position:absolute;inset:0}
+.wm-item{position:absolute;cursor:move;touch-action:none;user-select:none;-webkit-user-drag:none;max-width:none}
+.wm-item.sel{outline:1px dashed #fff;outline-offset:2px}
+.wm-panel{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.wm-panel h3{margin:0 0 10px;font:600 16px/1.2 var(--display)}
+.wm-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wm-actions select{width:auto;min-width:150px;min-height:32px;padding:4px 8px;font-size:13px}
+label.btn{display:inline-flex;align-items:center;cursor:pointer}
+.wm-form{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--field)}
+.wm-form textarea{width:100%;min-height:64px;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:4px;resize:vertical;font:inherit}
+.wm-form .grid2{margin-top:8px}
+.wm-form canvas{display:block;max-width:100%;margin-top:10px;background:repeating-conic-gradient(#808080 0 25%,#a0a0a0 0 50%) 0 0/16px 16px;border-radius:4px}
+.wm-row{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:6px}
+.wm-row.sel{border-color:var(--cut)}
+.wm-head{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.wm-thumb{height:28px;max-width:110px;object-fit:contain;background:repeating-conic-gradient(#808080 0 25%,#a0a0a0 0 50%) 0 0/10px 10px;border-radius:3px}
+.wm-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--muted)}
+.wm-ctl{display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;margin:6px 0 0;font-size:13px}
+.wm-ctl input[type=range]{accent-color:var(--go);width:100%}
+.wm-ctl select{min-height:30px;padding:2px 8px;font-size:13px}
+.ed-set{flex:1;min-width:0}
+.ed-set .grid2{margin-bottom:10px}
+.remain{margin:0 0 10px;font-size:13px;color:var(--muted)} .remain.bad{color:var(--err)}
+
+@media (max-width:860px){
+  .ed-grid{grid-template-columns:1fr}
+  .stage{grid-template-columns:1fr}
+  .source{grid-template-columns:1fr}
+  .tc-input{font-size:28px}
+}
+@media (prefers-reduced-motion:reduce){.bar span{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Clip Downloader</h1>
+      <p>Unduh hanya bagian yang kamu butuhkan dari video YouTube, bukan seluruh videonya.</p>
+    </div>
+    <div class="chips" id="chips" aria-live="polite"></div>
+  </header>
+
+  <div class="banner" id="depBanner" hidden></div>
+
+  <section aria-label="Link video">
+    <div class="source">
+      <div>
+        <label for="url">Link video YouTube</label>
+        <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false">
+      </div>
+      <button class="btn go" id="check" type="button">Cek video</button>
+    </div>
+    <p id="info" aria-live="polite"></p>
+  </section>
+
+  <section class="stage" aria-label="Pilih potongan">
+    <div class="screen">
+      <div class="player-wrap">
+        <div id="player"></div>
+        <div class="ph" id="ph">Tempel link di atas lalu klik Cek video. Player akan muncul di sini.</div>
+      </div>
+      <div class="rail">
+        <div class="track off" id="track" aria-label="Posisi potongan di dalam video">
+          <div class="range" id="range"></div>
+          <button class="handle" id="hStart" type="button" role="slider" aria-label="Waktu mulai" tabindex="0"></button>
+          <button class="handle" id="hEnd" type="button" role="slider" aria-label="Waktu selesai" tabindex="0"></button>
+          <div class="playhead" id="playhead"></div>
+        </div>
+        <div class="scale"><span>00:00:00</span><span id="durLabel">&nbsp;</span></div>
+        <p class="rail-note" id="railNote">Geser pegangan untuk perkiraan kasar. Untuk presisi, pakai kolom waktu di kanan.</p>
+      </div>
+    </div>
+
+    <div class="cut">
+      <h2>Potongan</h2>
+
+      <div class="tc">
+        <label for="start">Mulai</label>
+        <input class="tc-input" type="text" id="start" placeholder="00:00:00" autocomplete="off" spellcheck="false">
+        <div class="tc-row">
+          <button class="btn small" type="button" data-grab="start">Ambil dari player</button>
+          <span class="sp"></span>
+          <span class="nudge" role="group" aria-label="Geser waktu mulai">
+            <button class="btn small" type="button" data-nudge="start" data-d="-5" aria-label="Mundur 5 detik">−5</button>
+            <button class="btn small" type="button" data-nudge="start" data-d="-1" aria-label="Mundur 1 detik">−1</button>
+            <button class="btn small" type="button" data-nudge="start" data-d="1" aria-label="Maju 1 detik">+1</button>
+            <button class="btn small" type="button" data-nudge="start" data-d="5" aria-label="Maju 5 detik">+5</button>
+          </span>
+        </div>
+      </div>
+
+      <div class="tc">
+        <label for="end">Selesai</label>
+        <input class="tc-input" type="text" id="end" placeholder="00:00:00" autocomplete="off" spellcheck="false">
+        <div class="tc-row">
+          <button class="btn small" type="button" data-grab="end">Ambil dari player</button>
+          <span class="sp"></span>
+          <span class="nudge" role="group" aria-label="Geser waktu selesai">
+            <button class="btn small" type="button" data-nudge="end" data-d="-5" aria-label="Mundur 5 detik">−5</button>
+            <button class="btn small" type="button" data-nudge="end" data-d="-1" aria-label="Mundur 1 detik">−1</button>
+            <button class="btn small" type="button" data-nudge="end" data-d="1" aria-label="Maju 1 detik">+1</button>
+            <button class="btn small" type="button" data-nudge="end" data-d="5" aria-label="Maju 5 detik">+5</button>
+          </span>
+        </div>
+      </div>
+
+      <label for="paste">Punya rentang dari transkrip? Tempel di sini</label>
+      <input type="text" id="paste" placeholder="3:25:00 - 3:25:49" autocomplete="off" spellcheck="false">
+
+      <p class="sum" id="sum" aria-live="polite">Isi waktu mulai dan selesai.</p>
+
+      <div class="grid2">
+        <div>
+          <label for="quality">Kualitas maksimal</label>
+          <select id="quality">
+            <option value="best">Tertinggi yang ada</option>
+            <option value="2160">2160p (4K)</option>
+            <option value="1440">1440p</option>
+            <option value="1080" selected>1080p (HD)</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+          </select>
+        </div>
+        <div>
+          <label for="name">Nama file (opsional)</label>
+          <input type="text" id="name" placeholder="otomatis dari judul" autocomplete="off">
+        </div>
+      </div>
+
+      <label class="check"><input type="checkbox" id="precise" checked>
+        <span>Potong presisi<small>Titik potong tepat, tapi sedikit lebih lambat. Matikan kalau ingin tanpa re-encode.</small></span></label>
+      <label class="check"><input type="checkbox" id="compat" checked>
+        <span>Format H.264 yang aman untuk CapCut<small>Pada 1440p ke atas biasanya YouTube hanya punya VP9/AV1.</small></span></label>
+
+      <details>
+        <summary>Opsi lanjutan</summary>
+        <div class="grid2" style="margin-top:10px">
+          <div><label for="mb">Margin sebelum (detik)</label><input type="number" id="mb" min="0" step="1" value="0"></div>
+          <div><label for="ma">Margin sesudah (detik)</label><input type="number" id="ma" min="0" step="1" value="0"></div>
+        </div>
+        <div style="margin-top:10px">
+          <label for="cookies">Cookies browser (jika YouTube minta login)</label>
+          <select id="cookies">
+            <option value="">Tidak dipakai</option>
+            <option value="chrome">Chrome</option><option value="edge">Edge</option>
+            <option value="firefox">Firefox</option><option value="brave">Brave</option>
+          </select>
+        </div>
+      </details>
+
+      <div class="actions">
+        <button class="btn" type="button" id="preview">Putar potongan</button>
+        <button class="btn go" type="button" id="download" disabled>Unduh potongan</button>
+      </div>
+      <p class="fine">Pakai hanya untuk footage yang diizinkan brief campaign dan aturan YouTube.</p>
+    </div>
+  </section>
+
+  <section class="block" aria-label="Unduhan">
+    <h2>Unduhan</h2>
+    <div id="jobs"><p class="empty">Belum ada unduhan. Pilih potongan lalu klik Unduh potongan.</p></div>
+  </section>
+
+  <section class="block" aria-label="Hasil di folder">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
+      <h2 style="margin:0">Hasil di folder</h2>
+      <button class="btn small" type="button" id="openDir">Buka folder</button>
+    </div>
+    <video id="pv" controls playsinline hidden></video>
+    <div id="files"><p class="empty">Folder masih kosong.</p></div>
+  </section>
+
+  <section class="block" id="layoutBlock" aria-label="Layout dua layar">
+    <h2>Layout 9:16 dua layar</h2>
+    <p class="fine" id="edHelp" style="margin:0 0 12px">Pilih file di daftar Hasil lalu klik Layout 9:16. Facecam streamer ditaruh di atas, gameplay di bawah.</p>
+    <div id="ed" hidden>
+      <div class="ed-grid">
+        <div>
+          <div class="ed-stage" id="edStage">
+            <video id="edVideo" playsinline preload="auto"></video>
+            <div class="box game" id="bGame" tabindex="0" aria-label="Kotak gameplay. Geser dengan panah, ubah ukuran dengan plus dan minus."><span class="tagl"><span>Gameplay</span></span><i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>
+            <div class="box face" id="bFace" tabindex="0" aria-label="Kotak facecam. Geser dengan panah, ubah ukuran dengan plus dan minus."><span class="tagl"><span>Facecam</span></span><i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>
+          </div>
+          <div class="scrub">
+            <button class="btn small" type="button" id="edPlay">Putar</button>
+            <input type="range" id="edSeek" min="0" max="1" step="0.1" value="0" aria-label="Posisi frame">
+            <span class="t" id="edTime">00:00 / 00:00</span>
+          </div>
+          <p class="legend">
+            <span class="b"><i></i><span style="color:var(--ink)">Facecam: arahkan ke wajah streamer</span></span>
+            <span class="r"><i></i><span style="color:var(--ink)">Gameplay: arahkan ke bagian game</span></span>
+          </p>
+          <p class="fine">Geser kotak untuk memindah, tarik sudutnya untuk mengubah ukuran. Rasionya terkunci supaya gambar tidak gepeng. Cari frame saat wajah streamer terlihat jelas.</p>
+        </div>
+        <div>
+          <div class="prev-wrap">
+            <div class="prev-box" id="prevBox"><canvas id="edPrev" width="360" height="640" aria-label="Pratinjau hasil 9:16"></canvas><div class="wm-over" id="wmOver"></div></div>
+            <div class="ed-set">
+              <div class="grid2">
+                <div><label for="hFace">Tinggi facecam (px)</label><input type="number" id="hFace" min="200" max="1400" step="10" value="760"></div>
+                <div><label for="hGame">Tinggi gameplay (px)</label><input type="number" id="hGame" min="200" max="1400" step="10" value="780"></div>
+              </div>
+              <p class="remain" id="edRemain"></p>
+              <label for="bgSel">Latar area bawah</label>
+              <select id="bgSel"><option value="blur">Blur dari gameplay</option><option value="black">Hitam</option></select>
+              <label for="crfSel" style="margin-top:10px">Kualitas</label>
+              <select id="crfSel"><option value="16">Sangat jernih (file besar)</option><option value="18" selected>Jernih</option><option value="22">Hemat ukuran</option></select>
+            </div>
+          </div>
+          <div class="wm-panel">
+            <h3>Watermark</h3>
+            <div class="wm-actions">
+              <button class="btn small" type="button" id="wmAddText">Tambah teks</button>
+              <label class="btn small" for="wmFile">Unggah logo</label>
+              <input type="file" id="wmFile" accept="image/png,image/jpeg,image/webp" hidden>
+              <select id="wmSaved" aria-label="Logo tersimpan"><option value="">Logo tersimpan</option></select>
+            </div>
+            <div class="wm-form" id="wmForm" hidden>
+              <label for="wmText">Teks watermark (Enter untuk baris baru, emoji boleh)</label>
+              <textarea id="wmText" spellcheck="false" placeholder="Credit: nama creator&#10;#windahbasudara"></textarea>
+              <div class="grid2">
+                <div><label for="wmFont">Font</label><select id="wmFont">
+                  <option value="'Segoe UI','Helvetica Neue',Arial,'Segoe UI Emoji','Noto Color Emoji',sans-serif">Tegas (Segoe UI)</option>
+                  <option value="Bahnschrift,'Arial Narrow',Arial,sans-serif">Ramping (Bahnschrift)</option>
+                  <option value="Impact,'Arial Black',sans-serif">Tebal (Impact)</option>
+                  <option value="Georgia,'Times New Roman',serif">Serif (Georgia)</option></select></div>
+                <div><label for="wmSize">Ukuran huruf</label><input type="number" id="wmSize" min="16" max="140" step="2" value="40"></div>
+                <div><label for="wmColor">Warna teks</label><input type="color" id="wmColor" value="#ffffff" style="width:100%;height:42px;border:1px solid var(--line);border-radius:4px;background:var(--panel)"></div>
+                <div><label for="wmBg">Latar teks</label><select id="wmBg"><option value="pill">Kotak gelap bulat</option><option value="outline">Garis tepi saja</option><option value="none">Tanpa latar</option></select></div>
+              </div>
+              <canvas id="wmTextPrev" width="10" height="10" aria-label="Pratinjau teks"></canvas>
+              <div class="actions"><button class="btn" type="button" id="wmCancel">Batal</button><button class="btn go" type="button" id="wmCreate">Tambahkan teks</button></div>
+            </div>
+            <div id="wmLayers"><p class="empty" style="margin-top:10px">Belum ada watermark. Tambah teks atau unggah logo, lalu geser di pratinjau.</p></div>
+          </div>
+          <div class="actions"><button class="btn go" type="button" id="edRender">Buat video 9:16</button></div>
+          <p class="fine">Hasil 1080×1920. Area kosong di bawah disiapkan untuk watermark campaign dan caption TikTok.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const state = { duration: 0, videoId: null, player: null, ready: false, previewEnd: null, status: null };
+
+/* ---------- util ---------- */
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) { if (k == null || k === false) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); }
+  return e;
+}
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-Clipper": "1" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  let j = {}; try { j = await r.json(); } catch (_) {}
+  if (!r.ok) throw new Error(j.error || ("Kesalahan " + r.status));
+  return j;
+}
+function parseTs(s) {
+  s = String(s || "").trim().replace(/^(\d+)\.(\d+)\.(\d+)$/, "$1:$2:$3");
+  if (!s) return NaN;
+  const p = s.split(":");
+  if (p.length > 3 || !p.every(x => /^\d+(\.\d+)?$/.test(x))) return NaN;
+  return p.reduce((a, x) => a * 60 + parseFloat(x), 0);
+}
+function fmt(t) {
+  t = Math.max(0, Math.round(t));
+  const pad = n => String(n).padStart(2, "0");
+  return pad(Math.floor(t / 3600)) + ":" + pad(Math.floor(t % 3600 / 60)) + ":" + pad(t % 60);
+}
+function humanDur(sec) {
+  sec = Math.round(sec);
+  if (sec < 60) return sec + " detik";
+  const m = Math.floor(sec / 60), s = sec % 60;
+  if (m < 60) return m + " menit " + (s ? s + " detik" : "");
+  return Math.floor(m / 60) + " jam " + (m % 60) + " menit";
+}
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 3200);
+}
+function extractId(u) {
+  try {
+    const x = new URL(u.trim());
+    const host = x.hostname.replace(/^www\./, "");
+    if (host === "youtu.be") return x.pathname.split("/")[1] || null;
+    if (x.searchParams.get("v")) return x.searchParams.get("v");
+    const m = x.pathname.match(/^\/(live|shorts|embed)\/([\w-]{6,})/);
+    return m ? m[2] : null;
+  } catch (_) { return null; }
+}
+
+/* ---------- status dependensi ---------- */
+async function loadStatus() {
+  const st = await api("/api/status"); state.status = st;
+  const chips = $("#chips"); chips.replaceChildren(
+    h("span", { class: "chip " + (st.ytdlp ? "ok" : "bad") }, h("i"), "yt-dlp " + (st.ytdlp || (st.ytdlp_error ? "bermasalah" : "belum terpasang"))),
+    h("span", { class: "chip " + (st.ffmpeg ? "ok" : "bad") }, h("i"), "ffmpeg " + (st.ffmpeg ? "siap" : "belum terpasang")));
+  const b = $("#depBanner");
+  if (st.ytdlp_error) {
+    b.hidden = false;
+    b.textContent = "yt-dlp terpasang tapi tidak bisa dijalankan (mungkin file .exe rusak atau diblokir antivirus). Tutup aplikasi, lalu jalankan: py -m pip install -U \"yt-dlp[default]\" dan buka lagi start.bat. Detail: " + st.ytdlp_error;
+  } else if (!st.ytdlp || !st.ffmpeg) {
+    b.hidden = false;
+    b.textContent = "Alat yang dibutuhkan belum lengkap. Tutup aplikasi ini, jalankan install_tools.bat, lalu buka lagi start.bat.";
+  } else b.hidden = true;
+}
+
+/* ---------- cek video ---------- */
+$("#check").addEventListener("click", checkVideo);
+$("#url").addEventListener("keydown", e => { if (e.key === "Enter") checkVideo(); });
+async function checkVideo() {
+  const url = $("#url").value.trim();
+  const info = $("#info"); info.replaceChildren();
+  const id = extractId(url);
+  if (!id) { info.append(h("span", { class: "err" }, "Link tidak dikenali. Tempel link lengkap dari YouTube.")); return; }
+  $("#check").disabled = true; info.textContent = "Mengecek video…";
+  loadPlayer(id);
+  try {
+    const d = await api("/api/info", { url, cookies: $("#cookies").value });
+    state.duration = d.duration || 0;
+    const parts = [h("b", {}, d.title || "(tanpa judul)")];
+    if (d.uploader) parts.push(" oleh " + d.uploader + ". ");
+    if (d.duration) parts.push("Durasi " + humanDur(d.duration) + ". ");
+    if (d.max_height) parts.push("Kualitas tertinggi " + d.max_height + "p.");
+    info.replaceChildren(...parts);
+    if (d.live_status === "is_live" || d.live_status === "is_upcoming")
+      info.append(h("div", { class: "warn" }, "Siaran masih live atau belum mulai. Potongan baru bisa diunduh setelah siaran selesai dan diproses YouTube."));
+    else if (d.max_height && d.max_height < 1080)
+      info.append(h("div", { class: "warn" }, "Resolusi tertinggi baru " + d.max_height + "p. Kalau streamnya baru selesai, coba cek lagi beberapa jam kemudian untuk versi HD."));
+    $("#durLabel").textContent = d.duration ? fmt(d.duration) : "durasi tidak diketahui";
+  } catch (e) {
+    state.duration = 0;
+    info.replaceChildren(h("span", { class: "err" }, e.message));
+  } finally { $("#check").disabled = false; sync(); }
+}
+
+/* ---------- player ---------- */
+function ensureYT(cb) {
+  if (window.YT && YT.Player) return cb();
+  window.onYouTubeIframeAPIReady = cb;
+  if (!document.getElementById("ytapi")) { const s = document.createElement("script"); s.id = "ytapi"; s.src = "https://www.youtube.com/iframe_api"; s.onerror = () => { $("#ph").hidden = false; $("#ph").textContent = "Player YouTube gagal dimuat (cek internet). Kamu tetap bisa mengisi waktu secara manual."; }; document.head.appendChild(s); }
+}
+function loadPlayer(id) {
+  state.videoId = id; $("#ph").hidden = true;
+  ensureYT(() => {
+    if (state.player && state.ready) { state.player.cueVideoById(id); return; }
+    if (state.player) return;
+    state.player = new YT.Player("player", {
+      videoId: id, width: "100%", height: "100%",
+      playerVars: { rel: 0, playsinline: 1, modestbranding: 1 },
+      events: {
+        onReady: () => { state.ready = true; if (state.videoId !== id) state.player.cueVideoById(state.videoId); },
+        onError: ev => { $("#ph").hidden = false; $("#ph").textContent = "Video ini tidak bisa diputar di player tertanam (kode " + ev.data + "). Isi waktu secara manual atau pakai Putar di YouTube."; }
+      }
+    });
+  });
+}
+function curTime() { return state.ready && state.player && state.player.getCurrentTime ? state.player.getCurrentTime() : NaN; }
+setInterval(() => {
+  const t = curTime();
+  if (isNaN(t)) return;
+  if (state.duration) $("#playhead").style.left = Math.min(100, t / state.duration * 100) + "%";
+  if (state.previewEnd != null && t >= state.previewEnd) { state.player.pauseVideo(); state.previewEnd = null; }
+}, 250);
+
+/* ---------- waktu ---------- */
+const S = () => parseTs($("#start").value), E = () => parseTs($("#end").value);
+function sync() {
+  const s = S(), e = E(), mb = +$("#mb").value || 0, ma = +$("#ma").value || 0;
+  const track = $("#track"), has = state.duration > 0;
+  track.classList.toggle("off", !has);
+  $("#hStart").hidden = $("#hEnd").hidden = $("#range").hidden = $("#playhead").hidden = !has;
+  const ok = !isNaN(s) && !isNaN(e) && e > s;
+  if (has && !isNaN(s)) {
+    const a = Math.min(100, s / state.duration * 100), b = !isNaN(e) ? Math.min(100, e / state.duration * 100) : a;
+    $("#range").style.left = a + "%"; $("#range").style.width = Math.max(0, b - a) + "%";
+    $("#hStart").style.left = a + "%"; $("#hEnd").style.left = b + "%";
+    $("#hStart").setAttribute("aria-valuenow", Math.round(s)); $("#hEnd").setAttribute("aria-valuenow", Math.round(isNaN(e) ? s : e));
+    $("#hStart").setAttribute("aria-valuetext", fmt(s)); $("#hEnd").setAttribute("aria-valuetext", fmt(isNaN(e) ? s : e));
+  }
+  const sum = $("#sum");
+  sum.className = "sum";
+  if (isNaN(s) || isNaN(e)) { sum.textContent = "Isi waktu mulai dan selesai (contoh 3:25:00)."; }
+  else if (e <= s) { sum.className = "sum bad"; sum.textContent = "Waktu selesai harus setelah waktu mulai."; }
+  else {
+    const d = e - s + mb + ma;
+    sum.replaceChildren("Durasi potongan ", h("b", {}, fmt(d)), " (" + humanDur(d) + ")");
+    if (d > 600) { sum.className = "sum warn"; sum.append(h("div", {}, "Lebih dari 10 menit. Cek batas durasi di brief campaign.")); }
+  }
+  if (has && ok && e > state.duration + 1) { sum.className = "sum bad"; sum.textContent = "Waktu selesai melewati durasi video (" + fmt(state.duration) + ")."; }
+  $("#download").disabled = !(ok && state.status && state.status.ytdlp && $("#url").value.trim());
+}
+for (const id of ["start", "end"]) {
+  const el = $("#" + id);
+  el.addEventListener("input", sync);
+  el.addEventListener("blur", () => { const v = parseTs(el.value); if (!isNaN(v)) el.value = fmt(v); sync(); });
+}
+for (const id of ["mb", "ma", "url"]) $("#" + id).addEventListener("input", sync);
+document.addEventListener("click", ev => {
+  const g = ev.target.closest("[data-grab]"), n = ev.target.closest("[data-nudge]");
+  if (g) {
+    const t = curTime();
+    if (isNaN(t)) { toast("Player belum siap. Klik Cek video dulu, atau isi waktu manual."); return; }
+    $("#" + g.dataset.grab).value = fmt(Math.floor(t)); sync();
+  }
+  if (n) {
+    const el = $("#" + n.dataset.nudge); let v = parseTs(el.value);
+    if (isNaN(v)) v = n.dataset.nudge === "end" && !isNaN(S()) ? S() : 0;
+    v = Math.max(0, v + (+n.dataset.d)); if (state.duration) v = Math.min(v, state.duration);
+    el.value = fmt(v); sync();
+    if (state.ready) state.player.seekTo(v, true);
+  }
+});
+$("#paste").addEventListener("input", applyPaste);
+$("#paste").addEventListener("change", applyPaste);
+function applyPaste() {
+  const raw = $("#paste").value.replace(/(\d)\.(\d)/g, "$1:$2");
+  const m = raw.match(/(\d{1,2}(?::\d{1,2}){1,2})\s*(?:-|–|—|sampai|s\/d|to)\s*(\d{1,2}(?::\d{1,2}){1,2})/i);
+  if (!m) return;
+  $("#start").value = fmt(parseTs(m[1])); $("#end").value = fmt(parseTs(m[2])); sync();
+}
+$("#preview").addEventListener("click", () => {
+  const s = S(), e = E();
+  if (!state.ready) { toast("Player belum siap."); return; }
+  if (isNaN(s)) { toast("Isi waktu mulai dulu."); return; }
+  state.previewEnd = !isNaN(e) && e > s ? e : null;
+  state.player.seekTo(s, true); state.player.playVideo();
+});
+
+/* ---------- bilah rentang ---------- */
+const track = $("#track");
+function fracToSec(ev) { const r = track.getBoundingClientRect(); return Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * state.duration); }
+track.addEventListener("pointerdown", ev => {
+  if (ev.target.classList.contains("handle") || !state.duration) return;
+  const t = fracToSec(ev); if (state.ready) state.player.seekTo(t, true);
+});
+function bindHandle(btn, which) {
+  btn.addEventListener("pointerdown", ev => {
+    ev.preventDefault(); btn.setPointerCapture(ev.pointerId);
+    const move = e => setBound(which, fracToSec(e));
+    btn.addEventListener("pointermove", move);
+    btn.addEventListener("pointerup", () => btn.removeEventListener("pointermove", move), { once: true });
+  });
+  btn.addEventListener("keydown", ev => {
+    const step = ev.shiftKey ? 10 : 1;
+    const cur = which === "start" ? S() : E();
+    if (ev.key === "ArrowLeft") { setBound(which, (isNaN(cur) ? 0 : cur) - step); ev.preventDefault(); }
+    if (ev.key === "ArrowRight") { setBound(which, (isNaN(cur) ? 0 : cur) + step); ev.preventDefault(); }
+  });
+}
+function setBound(which, t) {
+  t = Math.max(0, Math.min(state.duration || t, t));
+  if (which === "start") { const e = E(); if (!isNaN(e)) t = Math.min(t, e - 1); $("#start").value = fmt(Math.max(0, t)); }
+  else { const s = S(); if (!isNaN(s)) t = Math.max(t, s + 1); $("#end").value = fmt(t); }
+  sync();
+}
+bindHandle($("#hStart"), "start"); bindHandle($("#hEnd"), "end");
+
+/* ---------- unduh ---------- */
+$("#download").addEventListener("click", async () => {
+  saveOpts();
+  try {
+    await api("/api/download", {
+      url: $("#url").value.trim(), start: $("#start").value, end: $("#end").value,
+      margin_before: +$("#mb").value || 0, margin_after: +$("#ma").value || 0,
+      quality: $("#quality").value, compat: $("#compat").checked, precise: $("#precise").checked,
+      name: $("#name").value, cookies: $("#cookies").value
+    });
+    toast("Masuk antrean unduhan."); pollJobs(true);
+  } catch (e) { toast(e.message); }
+});
+
+/* ---------- daftar unduhan ---------- */
+const openLogs = new Set(); let lastJobsJson = "", pollTimer = null;
+async function pollJobs(force) {
+  clearTimeout(pollTimer);
+  let active = false;
+  try {
+    const { jobs } = await api("/api/jobs");
+    active = jobs.some(j => j.status === "queued" || j.status === "running");
+    const j = JSON.stringify(jobs);
+    if (j !== lastJobsJson) {
+      const prevDone = lastJobsJson ? JSON.parse(lastJobsJson).filter(x => x.status === "done").length : 0;
+      lastJobsJson = j; renderJobs(jobs);
+      if (jobs.filter(x => x.status === "done").length !== prevDone) loadFiles();
+    }
+  } catch (_) {}
+  pollTimer = setTimeout(pollJobs, active || force ? 1000 : 4000);
+}
+function renderJobs(jobs) {
+  const box = $("#jobs");
+  if (!jobs.length) { box.replaceChildren(h("p", { class: "empty" }, "Belum ada unduhan. Pilih potongan lalu klik Unduh potongan.")); return; }
+  box.replaceChildren(...jobs.map(j => {
+    const labels = { queued: "Mengantri", running: "Berjalan", done: "Selesai", error: "Gagal", cancelled: "Dibatalkan" };
+    const pct = Math.round(j.percent || 0);
+    return h("div", { class: "job " + j.status },
+      h("div", { class: "job-head" },
+        h("b", {}, j.label),
+        h("span", {}, h("span", { class: "tag " + j.status }, labels[j.status] || j.status), " ",
+          (j.status === "queued" || j.status === "running") && h("button", { class: "btn small danger", type: "button", onclick: () => api("/api/cancel", { id: j.id }).then(() => pollJobs(true)) }, "Batalkan"))),
+      h("div", { class: "bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct }, h("span", { style: "width:" + pct + "%" })),
+      h("p", {}, j.status === "done" && j.file ? "Tersimpan sebagai " + j.file : (j.status === "running" ? (j.message + (pct ? " (" + pct + "%)" : "")) : j.message)),
+      j.status === "done" && j.file && !/_9x16/.test(j.file) && h("button", { class: "btn small", type: "button", onclick: () => openEditor(j.file) }, "Layout 9:16"),
+      j.hint && h("p", { class: "hint" }, j.hint),
+      j.error && h("p", { style: "color:var(--err);white-space:pre-wrap" }, j.error),
+      j.log && j.log.length > 0 && (() => {
+        const d = h("details", { ontoggle: () => d.open ? openLogs.add(j.id) : openLogs.delete(j.id) }, h("summary", {}, "Log detail"), h("pre", { class: "log" }, j.log.join("\n")));
+        if (openLogs.has(j.id)) d.open = true; return d;
+      })());
+  }));
+}
+
+/* ---------- file ---------- */
+async function loadFiles() {
+  try {
+    const { files } = await api("/api/files"); const box = $("#files");
+    if (!files.length) { box.replaceChildren(h("p", { class: "empty" }, "Folder masih kosong.")); return; }
+    box.replaceChildren(...files.map(f => h("div", { class: "file" },
+      h("div", {}, h("div", { class: "nm" }, f.name), h("div", { class: "meta" }, (f.size / 1048576).toFixed(1) + " MB, " + new Date(f.mtime * 1000).toLocaleString("id-ID"))),
+      h("div", { class: "row" },
+        h("button", { class: "btn small", type: "button", onclick: () => openEditor(f.name) }, "Layout 9:16"),
+        h("button", { class: "btn small", type: "button", onclick: () => { const v = $("#pv"); v.hidden = false; v.src = "/files/" + encodeURIComponent(f.name); v.scrollIntoView({ block: "nearest" }); v.play().catch(() => {}); } }, "Putar"),
+        h("a", { class: "btn small", style: "display:inline-flex;align-items:center;text-decoration:none", href: "/files/" + encodeURIComponent(f.name) + "?download=1" }, "Simpan"),
+        h("button", { class: "btn small danger", type: "button", onclick: async () => { if (confirm("Hapus " + f.name + "?")) { await api("/api/delete", { name: f.name }); if (decodeURIComponent($("#pv").src).endsWith(f.name)) { $("#pv").hidden = true; $("#pv").removeAttribute("src"); } loadFiles(); } } }, "Hapus"))
+    )));
+  } catch (_) {}
+}
+$("#openDir").addEventListener("click", () => api("/api/open-folder", {}).catch(e => toast(e.message)));
+
+
+/* ---------- layout 9:16 dua layar ---------- */
+const ed = { name: null, W: 0, H: 0, face: null, game: null, raf: 0 };
+const MINW = 48;
+const edV = $("#edVideo"), edStage = $("#edStage"), prev = $("#edPrev"), pctx = prev.getContext("2d");
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const hF = () => clamp(parseInt($("#hFace").value, 10) || 760, 200, 1400);
+const hG = () => clamp(parseInt($("#hGame").value, 10) || 780, 200, 1400);
+const ph = key => key === "face" ? hF() : hG();
+
+function openEditor(name) {
+  ed.name = name; ed.face = ed.game = null;
+  $("#ed").hidden = false; $("#edHelp").textContent = "File: " + name;
+  edV.src = "/files/" + encodeURIComponent(name);
+  const calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("#layoutBlock").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+}
+edV.addEventListener("loadedmetadata", () => {
+  ed.W = edV.videoWidth; ed.H = edV.videoHeight;
+  edStage.style.aspectRatio = ed.W + " / " + ed.H;
+  $("#edSeek").max = edV.duration || 1; $("#edSeek").value = 0;
+  initBoxes();
+  edV.currentTime = Math.min(1, (edV.duration || 2) / 2);
+});
+edV.addEventListener("error", () => toast("Video tidak bisa diputar di browser ini. Coba Chrome atau Edge terbaru."));
+function initBoxes() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("clipdl-layout") || "null"); } catch (_) {}
+  if (saved && Math.abs(saved.ar - ed.W / ed.H) < 0.02) {
+    $("#hFace").value = saved.hf; $("#hGame").value = saved.hg; $("#bgSel").value = saved.bg; $("#crfSel").value = saved.crf;
+    ed.face = { x: saved.face.x * ed.W, y: saved.face.y * ed.H, w: saved.face.w * ed.W, h: 0 };
+    ed.game = { x: saved.game.x * ed.W, y: saved.game.y * ed.H, w: saved.game.w * ed.W, h: 0 };
+  } else {
+    const gw = Math.min(ed.W, ed.H * 1080 / hG());
+    ed.game = { x: 0, y: 0, w: gw, h: 0 }; ed.game.x = (ed.W - gw) / 2;
+    const fw = Math.round(ed.W * 0.25);
+    ed.face = { x: ed.W - fw - ed.W * 0.02, y: 0, w: fw, h: 0 };
+  }
+  reaspect("face"); reaspect("game");
+  if (!(saved && Math.abs(saved.ar - ed.W / ed.H) < 0.02)) {
+    ed.game.y = (ed.H - ed.game.h) / 2; ed.face.y = ed.H - ed.face.h - ed.H * 0.02;
+  }
+  reaspect("face"); reaspect("game"); refreshEd();
+  if (saved && saved.wm) restoreWm(saved.wm);
+}
+function reaspect(key) {
+  const b = ed[key]; if (!b) return;
+  let w = b.w, h = w * ph(key) / 1080;
+  if (h > ed.H) { h = ed.H; w = h * 1080 / ph(key); }
+  if (w > ed.W) { w = ed.W; h = w * ph(key) / 1080; }
+  b.w = w; b.h = h; b.x = clamp(b.x, 0, ed.W - w); b.y = clamp(b.y, 0, ed.H - h);
+}
+function layoutBoxes() {
+  if (!ed.face || !ed.W) return;
+  const k = edStage.clientWidth / ed.W;
+  for (const [id, key] of [["bFace", "face"], ["bGame", "game"]]) {
+    const b = ed[key], el = $("#" + id);
+    el.style.left = b.x * k + "px"; el.style.top = b.y * k + "px"; el.style.width = b.w * k + "px"; el.style.height = b.h * k + "px";
+  }
+}
+function updateRemain() {
+  const left = 1920 - hF() - hG(), r = $("#edRemain");
+  r.className = "remain" + (left < 0 ? " bad" : "");
+  r.textContent = left < 0 ? "Total tinggi melebihi 1920 px. Kurangi salah satu." : "Sisa area bawah: " + left + " px (untuk watermark dan caption).";
+}
+function drawPreview() {
+  if (!ed.face || !edV.videoWidth) return;
+  const W = prev.width, Hh = prev.height, K = W / 1080, f = hF() * K, g = hG() * K, c = pctx;
+  try {
+    c.fillStyle = "#000"; c.fillRect(0, 0, W, Hh);
+    if ($("#bgSel").value === "blur") {
+      const b = ed.game, asp = W / Hh; let sx = b.x, sy = b.y, sw = b.w, sh = b.h;
+      if (sw / sh > asp) { const nw = sh * asp; sx += (sw - nw) / 2; sw = nw; } else { const nh = sw / asp; sy += (sh - nh) / 2; sh = nh; }
+      c.save(); c.filter = "blur(5px) brightness(.94)"; c.drawImage(edV, sx, sy, sw, sh, -8, -8, W + 16, Hh + 16); c.restore();
+    }
+    c.drawImage(edV, ed.face.x, ed.face.y, ed.face.w, ed.face.h, 0, 0, W, f);
+    c.drawImage(edV, ed.game.x, ed.game.y, ed.game.w, ed.game.h, 0, f, W, g);
+  } catch (_) {}
+}
+function refreshEd() { layoutBoxes(); updateRemain(); drawPreview(); if (typeof layoutWm === "function") layoutWm(); }
+window.addEventListener("resize", layoutBoxes);
+for (const id of ["hFace", "hGame"]) $("#" + id).addEventListener("input", () => { reaspect("face"); reaspect("game"); refreshEd(); });
+for (const id of ["bgSel", "crfSel"]) $("#" + id).addEventListener("change", refreshEd);
+
+/* geser dan ubah ukuran kotak (rasio terkunci) */
+function bindBox(el, key) {
+  el.addEventListener("pointerdown", ev => {
+    ev.preventDefault(); el.setPointerCapture(ev.pointerId); el.focus();
+    const handle = ev.target.dataset ? ev.target.dataset.h : undefined;
+    const sx = ev.clientX, sy = ev.clientY, b0 = { ...ed[key] }, k = edStage.clientWidth / ed.W, asp = b0.w / b0.h;
+    const move = e => {
+      const dx = (e.clientX - sx) / k, dy = (e.clientY - sy) / k;
+      const b = { ...b0 };
+      if (!handle) {
+        b.x = clamp(b0.x + dx, 0, ed.W - b0.w); b.y = clamp(b0.y + dy, 0, ed.H - b0.h);
+      } else {
+        const sxn = handle.includes("e") ? 1 : -1, syn = handle.includes("s") ? 1 : -1;
+        let w = b0.w + (dx * sxn + dy * syn * asp) / 2;
+        const ax = handle.includes("w") ? b0.x + b0.w : b0.x, ay = handle.includes("n") ? b0.y + b0.h : b0.y;
+        const availW = handle.includes("w") ? ax : ed.W - ax, availH = handle.includes("n") ? ay : ed.H - ay;
+        w = clamp(w, MINW, Math.max(MINW, Math.min(availW, availH * asp)));
+        b.w = w; b.h = w / asp; b.x = handle.includes("w") ? ax - w : ax; b.y = handle.includes("n") ? ay - b.h : ay;
+      }
+      ed[key] = b; layoutBoxes(); drawPreview();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", () => el.removeEventListener("pointermove", move), { once: true });
+  });
+  el.addEventListener("keydown", ev => {
+    const step = ev.shiftKey ? 2 : 10, b = ed[key]; if (!b) return;
+    if (ev.key.startsWith("Arrow")) {
+      if (ev.key === "ArrowLeft") b.x -= step; if (ev.key === "ArrowRight") b.x += step;
+      if (ev.key === "ArrowUp") b.y -= step; if (ev.key === "ArrowDown") b.y += step;
+      b.x = clamp(b.x, 0, ed.W - b.w); b.y = clamp(b.y, 0, ed.H - b.h);
+    } else if (ev.key === "+" || ev.key === "=" || ev.key === "-") {
+      const d = (ev.key === "-" ? -1 : 1) * step * 4, w = clamp(b.w + d, MINW, ed.W), h = w * b.h / b.w;
+      if (b.x + w <= ed.W && b.y + h <= ed.H) { b.w = w; b.h = h; }
+    } else return;
+    ev.preventDefault(); layoutBoxes(); drawPreview();
+  });
+}
+bindBox($("#bFace"), "face"); bindBox($("#bGame"), "game");
+
+/* pemutar kecil */
+const mmss = t => { t = Math.max(0, Math.floor(t || 0)); return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
+function tick() { drawPreview(); if (!edV.paused && !edV.ended) ed.raf = requestAnimationFrame(tick); }
+$("#edPlay").addEventListener("click", () => { if (edV.paused) edV.play().catch(() => {}); else edV.pause(); });
+edV.addEventListener("play", () => { $("#edPlay").textContent = "Jeda"; cancelAnimationFrame(ed.raf); tick(); });
+edV.addEventListener("pause", () => { $("#edPlay").textContent = "Putar"; drawPreview(); });
+edV.addEventListener("timeupdate", () => { $("#edSeek").value = edV.currentTime; $("#edTime").textContent = mmss(edV.currentTime) + " / " + mmss(edV.duration); });
+edV.addEventListener("seeked", drawPreview); edV.addEventListener("loadeddata", drawPreview);
+$("#edSeek").addEventListener("input", () => { edV.currentTime = +$("#edSeek").value; });
+
+/* render */
+$("#edRender").addEventListener("click", async () => {
+  if (!ed.name || !ed.face) { toast("Pilih file dulu."); return; }
+  if (hF() + hG() > 1920) { toast("Total tinggi facecam + gameplay melebihi 1920 px."); return; }
+  const r = b => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) });
+  try {
+    const rel = b => ({ x: b.x / ed.W, y: b.y / ed.H, w: b.w / ed.W });
+    localStorage.setItem("clipdl-layout", JSON.stringify({ ar: ed.W / ed.H, hf: hF(), hg: hG(), bg: $("#bgSel").value, crf: $("#crfSel").value, face: rel(ed.face), game: rel(ed.game), wm: wm.layers.map(l => ({ file: l.file, kind: l.kind, x: l.x / 1080, y: l.y / 1920, w: l.w / 1080, op: l.op })) }));
+  } catch (_) {}
+  try {
+    await api("/api/compose", { name: ed.name, duration: edV.duration || 0, src_w: ed.W, src_h: ed.H, face: r(ed.face), game: r(ed.game), h_face: hF(), h_game: hG(), bg: $("#bgSel").value, crf: +$("#crfSel").value, wm: wmPayload() });
+    toast("Render masuk antrean."); pollJobs(true);
+  } catch (e) { toast(e.message); }
+});
+
+
+/* ---------- watermark ---------- */
+const wm = { layers: [], lib: [], sel: null, seq: 0 };
+const prevBox = $("#prevBox"), wmOver = $("#wmOver");
+function loadImg(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("Gambar watermark gagal dimuat")); i.src = src; }); }
+const wmUrl = f => "/wm/" + encodeURIComponent(f);
+async function loadWmLib() {
+  try {
+    const { files } = await api("/api/watermarks"); wm.lib = files;
+    const sel = $("#wmSaved"); sel.replaceChildren(h("option", { value: "" }, files.length ? "Logo tersimpan (" + files.length + ")" : "Belum ada logo tersimpan"), ...files.map(f => h("option", { value: f.name }, f.name)));
+  } catch (_) {}
+}
+const layerH = L => L.w * L.nh / L.nw;
+function presetPos(L, kind) {
+  const hh = layerH(L), rem = 1920 - hF() - hG(), mid = (1080 - L.w) / 2;
+  if (kind === "bottom") { L.x = mid; L.y = rem > hh + 20 ? hF() + hG() + (rem - hh) / 2 : 1920 - hh - 80; }
+  else if (kind === "top") { L.x = mid; L.y = 60; }
+  else if (kind === "bl") { L.x = 40; L.y = 1920 - hh - 60; }
+  else if (kind === "br") { L.x = 1080 - L.w - 40; L.y = 1920 - hh - 60; }
+  else if (kind === "center") { L.x = mid; L.y = (1920 - hh) / 2; }
+  L.x = clamp(L.x, 0, 1080 - L.w); L.y = clamp(L.y, 0, 1920 - hh);
+}
+function placeFree(L) {
+  presetPos(L, "bottom");
+  const o = wm.layers; if (!o.length) return;
+  const hh = layerH(L), hit = y => o.some(a => y < a.y + layerH(a) + 8 && y + hh > a.y - 8);
+  if (!hit(L.y)) return;
+  const below = Math.max(...o.map(a => a.y + layerH(a))) + 12;
+  if (below + hh <= 1900) { L.y = below; return; }
+  const above = Math.min(...o.map(a => a.y)) - 12 - hh;
+  if (above >= 20) L.y = above;
+}
+async function addLayer(file, kind, init) {
+  const img = await loadImg(wmUrl(file)), nw = img.naturalWidth, nh = img.naturalHeight;
+  const L = { id: ++wm.seq, file, kind, nw, nh, w: init ? init.w : (kind === "text" ? Math.min(1000, Math.round(nw / 2)) : Math.min(nw, 320)), op: init ? init.op : 1, x: 0, y: 0 };
+  if (init) { L.x = init.x; L.y = init.y; } else placeFree(L);
+  wm.layers.push(L); wm.sel = L.id; wmRebuild();
+}
+function removeLayer(id) { wm.layers = wm.layers.filter(l => l.id !== id); if (wm.sel === id) wm.sel = null; wmRebuild(); }
+function markSel() {
+  document.querySelectorAll(".wm-row").forEach(r => r.classList.toggle("sel", +r.dataset.id === wm.sel));
+  wmOver.querySelectorAll(".wm-item").forEach(i => i.classList.toggle("sel", +i.dataset.id === wm.sel));
+}
+function layoutWm() {
+  const k = prevBox.clientWidth / 1080;
+  wmOver.querySelectorAll(".wm-item").forEach(el => {
+    const L = wm.layers.find(l => l.id === +el.dataset.id); if (!L) return;
+    el.style.left = L.x * k + "px"; el.style.top = L.y * k + "px"; el.style.width = L.w * k + "px"; el.style.opacity = L.op;
+  });
+}
+function wmRebuild() {
+  wmOver.replaceChildren(...wm.layers.map(L => {
+    const el = h("img", { class: "wm-item", src: wmUrl(L.file), alt: "", "data-id": L.id, tabindex: 0, draggable: "false" });
+    bindWm(el, L); return el;
+  }));
+  const box = $("#wmLayers");
+  if (!wm.layers.length) { box.replaceChildren(h("p", { class: "empty", style: "margin-top:10px" }, "Belum ada watermark. Tambah teks atau unggah logo, lalu geser di pratinjau.")); layoutWm(); return; }
+  box.replaceChildren(...wm.layers.map(L => {
+    const rng = (min, max, val, fn) => h("input", { type: "range", min, max, value: val, oninput: e => fn(+e.target.value) });
+    return h("div", { class: "wm-row", "data-id": L.id, onclick: () => { wm.sel = L.id; markSel(); } },
+      h("div", { class: "wm-head" }, h("img", { class: "wm-thumb", src: wmUrl(L.file), alt: "" }), h("span", { class: "wm-name" }, L.kind === "text" ? "Teks" : L.file),
+        h("button", { class: "btn small danger", type: "button", onclick: e => { e.stopPropagation(); removeLayer(L.id); } }, "Hapus")),
+      h("label", { class: "wm-ctl" }, "Ukuran", rng(40, 1080, Math.round(L.w), v => { L.w = v; L.x = clamp(L.x, 0, 1080 - L.w); L.y = clamp(L.y, 0, 1920 - layerH(L)); layoutWm(); })),
+      h("label", { class: "wm-ctl" }, "Terang", rng(10, 100, Math.round(L.op * 100), v => { L.op = v / 100; layoutWm(); })),
+      h("label", { class: "wm-ctl" }, "Posisi", h("select", { onchange: e => { if (e.target.value) { presetPos(L, e.target.value); layoutWm(); } e.target.value = ""; } },
+        h("option", { value: "" }, "Pilih posisi cepat"), h("option", { value: "bottom" }, "Area kosong bawah"), h("option", { value: "top" }, "Tengah atas"),
+        h("option", { value: "center" }, "Tengah layar"), h("option", { value: "bl" }, "Kiri bawah"), h("option", { value: "br" }, "Kanan bawah"))));
+  }));
+  layoutWm(); markSel();
+}
+function bindWm(el, L) {
+  el.addEventListener("pointerdown", ev => {
+    ev.preventDefault(); el.setPointerCapture(ev.pointerId); wm.sel = L.id; markSel();
+    const sx = ev.clientX, sy = ev.clientY, x0 = L.x, y0 = L.y, k = prevBox.clientWidth / 1080;
+    const move = e => {
+      let x = clamp(x0 + (e.clientX - sx) / k, 0, 1080 - L.w), y = clamp(y0 + (e.clientY - sy) / k, 0, 1920 - layerH(L));
+      if (Math.abs(x + L.w / 2 - 540) < 10) x = 540 - L.w / 2;
+      L.x = x; L.y = y; layoutWm();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", () => el.removeEventListener("pointermove", move), { once: true });
+  });
+  el.addEventListener("keydown", ev => {
+    const st = ev.shiftKey ? 2 : 10;
+    if (ev.key === "ArrowLeft") L.x -= st; else if (ev.key === "ArrowRight") L.x += st; else if (ev.key === "ArrowUp") L.y -= st; else if (ev.key === "ArrowDown") L.y += st; else return;
+    ev.preventDefault(); L.x = clamp(L.x, 0, 1080 - L.w); L.y = clamp(L.y, 0, 1920 - layerH(L)); layoutWm();
+  });
+}
+window.addEventListener("resize", layoutWm);
+
+/* unggah logo */
+function readFile(f) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("Gagal membaca file")); r.readAsDataURL(f); }); }
+$("#wmFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (wm.layers.length >= 4) { toast("Maksimal 4 watermark."); return; }
+  try {
+    const data = await readFile(f);
+    const { name } = await api("/api/watermark/upload", { name: f.name, data });
+    await loadWmLib(); await addLayer(name, "logo"); toast("Logo ditambahkan dan disimpan.");
+  } catch (err) { toast(err.message); }
+});
+$("#wmSaved").addEventListener("change", async e => {
+  const n = e.target.value; e.target.value = ""; if (!n) return;
+  if (wm.layers.length >= 4) { toast("Maksimal 4 watermark."); return; }
+  try { await addLayer(n, "logo"); } catch (err) { toast(err.message); }
+});
+
+/* teks watermark: digambar di browser jadi PNG (emoji dan font apa pun aman) */
+function renderTextCanvas() {
+  const text = $("#wmText").value.replace(/\s+$/, ""), size = clamp(+$("#wmSize").value || 40, 16, 140), S = 2, px = size * S;
+  const lines = text.split("\n"), family = $("#wmFont").value, bgm = $("#wmBg").value, col = $("#wmColor").value;
+  const c = document.createElement("canvas"), g = c.getContext("2d"), font = "700 " + px + "px " + family;
+  g.font = font; const widest = Math.max(1, ...lines.map(l => g.measureText(l || " ").width));
+  const lineH = px * 1.3, pad = bgm === "pill" ? px * 0.55 : px * 0.25;
+  c.width = Math.ceil(widest + pad * 2); c.height = Math.ceil(lineH * lines.length + pad * 2);
+  g.font = font; g.textAlign = "center"; g.textBaseline = "middle";
+  if (bgm === "pill") {
+    const r = Math.min(c.height / 2, px * 0.7); g.fillStyle = "rgba(10,14,18,.62)"; g.beginPath();
+    g.moveTo(r, 0); g.arcTo(c.width, 0, c.width, c.height, r); g.arcTo(c.width, c.height, 0, c.height, r); g.arcTo(0, c.height, 0, 0, r); g.arcTo(0, 0, c.width, 0, r); g.closePath(); g.fill();
+  }
+  lines.forEach((l, i) => {
+    const y = pad + lineH * i + lineH / 2, x = c.width / 2;
+    if (bgm !== "none") { g.lineWidth = px * 0.16; g.lineJoin = "round"; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeText(l, x, y); }
+    g.fillStyle = col; g.fillText(l, x, y);
+  });
+  return c;
+}
+function previewText() {
+  const t = $("#wmTextPrev"), c = renderTextCanvas();
+  t.width = c.width; t.height = c.height; t.getContext("2d").drawImage(c, 0, 0);
+  t.style.width = Math.min(c.width / 2, 360) + "px";
+}
+$("#wmAddText").addEventListener("click", () => { $("#wmForm").hidden = false; if (!$("#wmText").value) $("#wmText").value = "Credit: nama creator"; previewText(); $("#wmText").focus(); });
+$("#wmCancel").addEventListener("click", () => { $("#wmForm").hidden = true; });
+for (const id of ["wmText", "wmSize", "wmFont", "wmColor", "wmBg"]) { $("#" + id).addEventListener("input", previewText); $("#" + id).addEventListener("change", previewText); }
+$("#wmCreate").addEventListener("click", async () => {
+  if (!$("#wmText").value.trim()) { toast("Isi teksnya dulu."); return; }
+  if (wm.layers.length >= 4) { toast("Maksimal 4 watermark."); return; }
+  try {
+    const data = renderTextCanvas().toDataURL("image/png");
+    const { name } = await api("/api/watermark/upload", { name: "teks", data });
+    await addLayer(name, "text"); $("#wmForm").hidden = true; loadWmLib();
+  } catch (err) { toast(err.message); }
+});
+function wmPayload() { return wm.layers.map(l => ({ file: l.file, x: Math.round(l.x), y: Math.round(l.y), w: Math.round(l.w), opacity: +l.op.toFixed(2) })); }
+async function restoreWm(saved) {
+  if (wm.layers.length || !saved || !saved.length) return;
+  await loadWmLib(); const have = new Set(wm.lib.map(f => f.name));
+  for (const s of saved.slice(0, 4)) { if (!have.has(s.file)) continue; try { await addLayer(s.file, s.kind, { x: s.x * 1080, y: s.y * 1920, w: s.w * 1080, op: s.op }); } catch (_) {} }
+}
+loadWmLib();
+
+/* ---------- simpan pilihan ---------- */
+const OPT = ["quality", "mb", "ma", "cookies"], CHK = ["precise", "compat"];
+function saveOpts() { try { const o = {}; OPT.forEach(k => o[k] = $("#" + k).value); CHK.forEach(k => o[k] = $("#" + k).checked); localStorage.setItem("clipdl", JSON.stringify(o)); } catch (_) {} }
+function loadOpts() { try { const o = JSON.parse(localStorage.getItem("clipdl") || "{}"); OPT.forEach(k => { if (o[k] != null) $("#" + k).value = o[k]; }); CHK.forEach(k => { if (o[k] != null) $("#" + k).checked = o[k]; }); } catch (_) {} }
+
+loadOpts();
+loadStatus().then(sync);
+loadFiles(); pollJobs();
+</script>
+</body>
+</html>
